@@ -79,7 +79,7 @@ PROMPT = (
 )
 
 
-def call_llm(masked_text):
+def call_llm(masked_text, system=PROMPT):
     key = os.environ.get("FREELLMAPI_KEY")
     if not key:
         sys.exit("FREELLMAPI_KEY 환경변수가 없습니다. (키는 프로젝트 파일에 쓰지 말고 환경변수로만 설정)")
@@ -88,7 +88,7 @@ def call_llm(masked_text):
         "model": os.environ.get("FREELLMAPI_MODEL", "auto"),
         "temperature": 0,
         "messages": [
-            {"role": "system", "content": PROMPT},
+            {"role": "system", "content": system},
             {"role": "user", "content": masked_text},
         ],
     }
