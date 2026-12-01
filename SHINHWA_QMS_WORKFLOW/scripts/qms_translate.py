@@ -64,7 +64,10 @@ LANG_SCRIPTS = (
 CHUNK = 20  # 한 번에 보내는 항목 수(--chunk 로 조정; 크메르어처럼 응답이 긴 언어는 더 줄인다)
 
 
-def system_prompt(lang):
+def system_prompt(lang, strict=False):
+    extra = (
+        f"\n주의: 앞선 번역이 목표 언어({lang})가 아니었거나 한글이 남았습니다. 영어 등 다른 언어를 쓰지 말고 반드시 {lang} 문자로 번역하세요. "
+        "항목이 아주 짧아도(예: '승인', '성명:', '일자:') 번역하세요." if strict else "")
     return (
         f"당신은 IATF 16949·ISO 9001 품질문서 전문 번역가입니다. 입력은 한국어 문구의 JSON 배열입니다. "
         f"각 항목을 {lang}로 번역해 같은 길이의 JSON 배열만 출력하세요(설명·코드블록 금지).\n"
@@ -73,6 +76,7 @@ def system_prompt(lang):
         "(한국어 문자를 번역문에 남기지 말 것; 고유명사만 예외) "
         "③ [DOC1], [PERSON1], [MAIL1] 같은 표기는 그대로 ④ 원문에 없는 내용 추가·삭제 금지 "
         "⑤ 품질 용어는 해당 언어의 표준 용어 사용 ⑥ 번역할 수 없으면 원문 그대로."
+        + extra
     )
 
 
@@ -176,13 +180,13 @@ def check(src_masked, out_masked, lang=""):
     return None, "; ".join(warns) or None
 
 
-def _solve(ms, lang, depth=0):
+def _solve(ms, lang, depth=0, strict=False):
     """가린 문구 목록 → [(번역 또는 None, 오류 사유)] (같은 길이).
     서버 오류·형식 오류가 나면 목록을 반으로 나눠 다시 시도한다(최대 2번 나눔)."""
     err = ""
     for _ in range(2):
         try:
-            raw = call_llm(json.dumps(ms, ensure_ascii=False), system=system_prompt(lang), raise_error=True)
+            raw = call_llm(json.dumps(ms, ensure_ascii=False), system=system_prompt(lang, strict), raise_error=True)
         except LLMError as e:
             err = f"서버 오류: {str(e)[:160]}"
             break
@@ -192,38 +196,71 @@ def _solve(ms, lang, depth=0):
         err = "응답 형식 오류"
     if len(ms) > 1 and depth < 2:
         mid = len(ms) // 2
-        return _solve(ms[:mid], lang, depth + 1) + _solve(ms[mid:], lang, depth + 1)
+        return _solve(ms[:mid], lang, depth + 1, strict) + _solve(ms[mid:], lang, depth + 1, strict)
     return [(None, err)] * len(ms)
 
 
+def _lang_bad(warn):
+    """경고 사유가 '목표 언어가 아님/한글 남음' 인지(다시 번역해 볼 만한 경우)."""
+    return bool(warn) and ("목표 언어 문자가 없음" in warn or "번역문에 한글 남음" in warn)
+
+
 def translate(units, lang, chunk=CHUNK):
-    results, failed, warned = [], [], []
     total, bad_streak = len(units), 0
+    masked = [mask(t) for _, t in units]
+    outs, errs = [None] * total, [""] * total
     for s in range(0, total, chunk):
-        part = units[s:s + chunk]
-        masked = [mask(t) for _, t in part]
+        idx = list(range(s, min(s + chunk, total)))
         if bad_streak >= 2:
-            sol = [(None, "서버 오류가 반복되어 건너뜀")] * len(part)
+            sol = [(None, "서버 오류가 반복되어 건너뜀")] * len(idx)
         else:
-            sol = _solve([m for m, _ in masked], lang)
+            sol = _solve([masked[i][0] for i in idx], lang)
         # 이 묶음이 전부 서버 오류면 연속 실패로 센다(2번 연속이면 나머지는 호출하지 않는다).
         bad_streak = bad_streak + 1 if all(o is None and e.startswith("서버 오류") for o, e in sol) else 0
-        for k, (loc, orig) in enumerate(part):
-            out, err = sol[k]
-            if out is None:
-                results.append((loc, orig)); failed.append((loc, orig, err, ""))
-                continue
-            why, warn = check(masked[k][0], out, lang)
-            cand = unmask(out, masked[k][1])
-            if why:
-                # 파일에는 한국어를 유지하고, 모델 후보는 보고서에만 남긴다(미검증).
-                results.append((loc, orig)); failed.append((loc, orig, why, cand))
-            else:
-                results.append((loc, cand))
-                if warn:
-                    warned.append((loc, orig, warn, cand))
+        for k, i in enumerate(idx):
+            outs[i], errs[i] = sol[k]
         print(f"  [진행] {min(s + chunk, total)}/{total}", flush=True)
-    return results, failed, warned
+
+    # 재시도: 목표 언어가 아니거나 한글이 남은 항목만 모아 작은 묶음으로, 더 강한 지시로 다시 번역한다(최대 2회).
+    def needs_retry(i):
+        if outs[i] is None:
+            return False
+        why, warn = check(masked[i][0], outs[i], lang)
+        return not why and _lang_bad(warn)
+
+    first_bad = [i for i in range(total) if needs_retry(i)]
+    for rnd in range(2):
+        todo = [i for i in range(total) if needs_retry(i)]
+        if not todo:
+            break
+        print(f"  [재시도] 목표 언어가 아니거나 한글이 남은 항목 {len(todo)}개를 다시 번역합니다({rnd + 1}/2)", flush=True)
+        for s in range(0, len(todo), 10):
+            part = todo[s:s + 10]
+            sol = _solve([masked[i][0] for i in part], lang, strict=True)
+            for k, i in enumerate(part):
+                new = sol[k][0]
+                if new is not None:
+                    why, warn = check(masked[i][0], new, lang)
+                    if not why and not _lang_bad(warn):  # 더 나아졌을 때만 교체
+                        outs[i] = new
+    fixed = len([i for i in first_bad if not needs_retry(i)])
+
+    results, failed, warned = [], [], []
+    for i, (loc, orig) in enumerate(units):
+        out = outs[i]
+        if out is None:
+            results.append((loc, orig)); failed.append((loc, orig, errs[i], ""))
+            continue
+        why, warn = check(masked[i][0], out, lang)
+        cand = unmask(out, masked[i][1])
+        if why:
+            # 파일에는 한국어를 유지하고, 모델 후보는 보고서에만 남긴다(미검증).
+            results.append((loc, orig)); failed.append((loc, orig, why, cand))
+        else:
+            results.append((loc, cand))
+            if warn:
+                warned.append((loc, orig, warn, cand))
+    return results, failed, warned, (len(first_bad), fixed)
 
 
 def free_name(base):
@@ -271,7 +308,7 @@ def main():
         print("\n전송하려면 --send 를 추가하세요.")
         return
 
-    results, failed, warned = translate(units, a.lang, max(1, a.chunk))
+    results, failed, warned, (retried, fixed) = translate(units, a.lang, max(1, a.chunk))
     dest = free_name(OUT_DIR / f"{src.stem}_번역초안_{a.lang}{src.suffix}")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     apply(kind, obj, results, dest)
@@ -284,6 +321,9 @@ def main():
     if labeled:
         lines.append(f"- 문서상태: 머리글의 '문서상태: <값>' {labeled}곳을 '문서상태: 번역 초안(<값>)'으로 바꿔 번역했습니다"
                      "(괄호 안은 원본 문서의 상태이며, 번역 내용의 검토·승인 여부가 아닙니다).")
+    if retried:
+        lines.append(f"- 재시도: 첫 번역에서 목표 언어가 아니거나 한글이 남은 {retried}개 중 {fixed}개를 더 강한 지시로 다시 번역해 해결했습니다"
+                     f"(남은 {retried - fixed}개는 아래 '확인 필요' 표).")
     if cut:
         lines.append(f"- 항목이 많아 앞 {a.max_units}개만 처리했습니다(--max-units 로 조정).")
     if failed:
@@ -305,6 +345,8 @@ def main():
             pos = f"{loc[0]}!{loc[1]}" if isinstance(loc, tuple) else (f"줄 {loc + 1}" if isinstance(loc, int) else "문단")
             lines.append(f"| {pos} | {cell(t, 80)} | {cell(cand, 300)} | {cell(why, 120)} |")
     rep.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if retried:
+        print(f"[재시도] 목표 언어가 아니거나 한글이 남은 {retried}개 중 {fixed}개 해결")
     print(f"[완료] {dest}\n[보고서] {rep}\n[검증 실패] {len(failed)}개 (한국어 유지) / [확인 필요] {len(warned)}개 (번역 반영)")
 
 
