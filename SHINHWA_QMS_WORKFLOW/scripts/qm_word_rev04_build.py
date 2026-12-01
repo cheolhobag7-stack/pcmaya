@@ -369,17 +369,17 @@ def main():
                     r._r.getparent().remove(r._r)
                 ren += 1
                 log("번호·제목 정정: %s → %s" % (t, new))
-    # ---------- 4b. 6.2 목표 표 수치 (엑셀 6장 기준)
+    # ---------- 4b. 6.2 목표 표 수치 (사용자 확정: 고객사·수입검사·공정불량율 모두 100 PPM)
     for t in d.tables:
         if [c.text.strip() for c in t.rows[0].cells][:3] == ["지표", "목표", "주기"]:
             for r in t.rows[1:]:
                 key, goal = r.cells[0].text.strip(), r.cells[1].text.strip()
-                new = {("고객 PPM", "고객 목표 이하"): "80 PPM 이하 (고객사 품질불량율)",
-                       ("공정불량률", "연간 목표 이하"): "600 PPM 이하",
+                new = {("고객 PPM", "고객 목표 이하"): "100 PPM 이하 (고객사 품질불량율)",
+                       ("공정불량률", "연간 목표 이하"): "100 PPM 이하",
                        ("협력사 PPM", "목표 이하"): "100 PPM 이하 (수입검사 품질불량율)"}.get((key, goal))
                 if new:
                     set_text(r.cells[1].paragraphs[0], new)
-                    log("6.2 목표 수치 정정(엑셀 6장 기준): %s %s → %s" % (key, goal, new))
+                    log("6.2 목표 수치 정정(1.1 품질목표 기준, 사용자 확정 100/100/100 PPM): %s %s → %s" % (key, goal, new))
     # TOC 제목 정정
     # ---------- 5. 엑셀에만 있는 문단 삽입 (4~10장·부록)
     body_paras = [(p._p, norm(p.text)) for p in d.paragraphs]
