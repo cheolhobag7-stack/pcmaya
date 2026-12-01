@@ -4,7 +4,7 @@
 import os, re, subprocess, sys, pathlib
 import docx
 
-BASE = pathlib.Path(r"C:\q\SHINHWA_QMS_WORKFLOW")
+BASE = pathlib.Path(__file__).resolve().parent  # 스크립트가 있는 폴더 기준(클론 위치와 무관)
 APPROVER = "이사"
 WAIT = BASE / "04_APPROVAL" / "승인대기"
 DONE = BASE / "04_APPROVAL" / "승인완료"

@@ -1,0 +1,68 @@
+{
+  "document_no": "SH-QM-001",
+  "revision": "Rev04",
+  "released_at": "2026-11-30 07:10:54",
+  "source": "04_APPROVAL/승인완료/SH-QM-001_품질경영매뉴얼_Rev04_수정본3.xlsx",
+  "gates": [
+    {
+      "gate": "G1 문서번호 일치",
+      "result": "PASS",
+      "note": "-"
+    },
+    {
+      "gate": "G2 승인상태 자동판정",
+      "result": "PASS",
+      "note": "APPROVED"
+    },
+    {
+      "gate": "G3 검토 이슈 없음",
+      "result": "PASS",
+      "note": "-"
+    },
+    {
+      "gate": "G4 문서관리대장/FM Master 등재",
+      "result": "PASS",
+      "note": "-"
+    },
+    {
+      "gate": "G5 중복 Rev/문서 없음",
+      "result": "PASS",
+      "note": "-"
+    },
+    {
+      "gate": "G6 폐기·참조금지·삭제지시 없음",
+      "result": "PASS",
+      "note": "-"
+    },
+    {
+      "gate": "G7 AP 게이트(AP-01~04)",
+      "result": "N/A",
+      "note": "해당 없음"
+    },
+    {
+      "gate": "G8 사람 승인 단계 완료",
+      "result": "PASS",
+      "note": "승인완료 + APPROVED.txt"
+    }
+  ],
+  "files": [
+    {
+      "role": "문서",
+      "name": "SH-QM-001_품질경영매뉴얼_Rev04_수정본3.xlsx",
+      "sha256": "048a54ee34f430b0fe789e3e228b29c71d1b25e7ea54eed73532db3aa1880548",
+      "size": 5861164
+    },
+    {
+      "role": "PDF",
+      "name": "SH-QM-001_품질경영매뉴얼_Rev04_수정본3.pdf",
+      "sha256": "7c0c1782216dbeca16e31692d17884c767b7cb3dd55908fdf5c3906a66e011d0",
+      "size": 2531937
+    },
+    {
+      "role": "배포본",
+      "name": "SH-QM-001_품질경영매뉴얼_Rev04_수정본3_배포본_20261130.pdf",
+      "sha256": "7c0c1782216dbeca16e31692d17884c767b7cb3dd55908fdf5c3906a66e011d0",
+      "size": 2531937
+    }
+  ]
+}

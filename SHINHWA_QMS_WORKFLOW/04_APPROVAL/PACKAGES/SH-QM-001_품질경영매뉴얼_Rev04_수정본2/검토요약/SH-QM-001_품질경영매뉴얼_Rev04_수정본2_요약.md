@@ -9,7 +9,7 @@
 | QP-WI-FM 연계 | PASS | - |
 | 보존기간 | PASS | 공란 (양식 단계 허용) |
 | LOT 추적 목표 | N/A | LOT 추적 언급 없음 |
-| 승인상태 | HOLD | 승인 전 (UNKNOWN) |
+| 승인상태 | PASS | APPROVED |
 | 삭제 지시 문구 | PASS | - |
-| 종합 판정 | HOLD | 확인 또는 승인 필요 |
-| FINAL 이동 | 불가 | 승인 완료 후 이동 |
+| 종합 판정 | PASS | 승인 및 배포 가능 |
+| FINAL 이동 | 가능 | 04_APPROVAL/승인완료 → finalize |

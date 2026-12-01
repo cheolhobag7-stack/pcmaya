@@ -1,7 +1,7 @@
 import os, re, subprocess, sys, pathlib
 import openpyxl
 
-BASE = pathlib.Path(r"C:\q\SHINHWA_QMS_WORKFLOW")
+BASE = pathlib.Path(__file__).resolve().parent  # 스크립트가 있는 폴더 기준(클론 위치와 무관)
 APPROVER = "이사"
 WAIT = BASE / "04_APPROVAL" / "승인대기"
 DONE = BASE / "04_APPROVAL" / "승인완료"
@@ -29,6 +29,15 @@ def mark_xml(src, dst):
                     k = t.count(o)
                     if k:
                         t = t.replace(o, "문서상태: 승인완료")
+                        n += k
+                if it.filename == "xl/sharedStrings.xml":
+                    # 엑셀 매뉴얼 표지: '문서상태 ' + ': ' + '개정초안(미승인)' (서식 run 분할) 및 '(개정초안·미승인)'
+                    pat = re.compile(r"(<t xml:space=\"preserve\">문서상태 </t></r>.*?<t xml:space=\"preserve\">: </t></r><r>.*?<t xml:space=\"preserve\">)개정초안\(미승인\)(</t></r></si>)", re.S)
+                    t, k = pat.subn(r"\1승인완료\2", t)
+                    n += k
+                    k = t.count("(개정초안·미승인)")
+                    if k:
+                        t = t.replace("(개정초안·미승인)", "(승인본)")
                         n += k
                 data = t.encode("utf-8")
             zo.writestr(it, data)
