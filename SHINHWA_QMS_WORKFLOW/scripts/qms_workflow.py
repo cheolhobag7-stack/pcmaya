@@ -1853,10 +1853,10 @@ def finalize():
             obsolete_dir = D["hist"] / "이전버전" / docno   # 구버전은 삭제하지 않고 이동
             obsolete_dir.mkdir(parents=True, exist_ok=True)
             rollback_backup(old)
-            old.rename(obsolete_dir / f"{old.stem}__superseded{old.suffix}")
+            old.rename(unique_path(obsolete_dir / f"{old.stem}__superseded{old.suffix}"))
             for oldpdf in (D["final"] / "PDF").glob(f"{old.stem}.pdf"):
                 rollback_backup(oldpdf)
-                oldpdf.rename(obsolete_dir / f"{oldpdf.stem}__superseded.pdf")
+                oldpdf.rename(unique_path(obsolete_dir / f"{oldpdf.stem}__superseded.pdf"))
         safe_copy(p, D["final"] / sub)
         pdf = to_pdf(p, D["final"] / "PDF")
         dist = None
