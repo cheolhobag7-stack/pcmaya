@@ -133,9 +133,23 @@ if input("위 문서를 '승인완료'로 표기하고 승인·배포합니다. 
     sys.exit("취소했습니다.")
 
 # 1) 승인완료 표기 후 새 이름으로 저장 (사진·도형 보존을 위해 압축 파일 안에서 직접 바꾼다)
+unmarked = set()
 for p, new in plan:
     expected = count_old(p)
     n = mark_approved_zip(p, EDIT / new)
+    if n == 0:
+        # 엑셀 매뉴얼 표지처럼 서식 run 이 나뉜 '문서상태 : 개정초안(미승인)' 은 mark_xml 로 처리(도형·그림 보존)
+        n2 = mark_xml(p, EDIT / new)
+        if n2:
+            n, expected = n2, n2
+    if n == 0 and expected == 0:
+        print(f"!! {new}: '문서상태 개정초안(미승인)' 표기를 찾지 못해 승인 표기를 하지 못했습니다. 이 파일은 승인하지 않고 건너뜁니다.")
+        unmarked.add(new)
+        try:
+            (EDIT / new).unlink()
+        except OSError:
+            pass
+        continue
     if n != expected:
         # 셀 값으로 읽은 횟수와 다르면 안전하게 기존 방식으로 저장(사진이 빠질 수 있음)
         print(f"!! {new}: 압축 안 치환 {n}곳 ≠ 셀 {expected}곳 → openpyxl 방식으로 저장(사진 확인 필요)")
@@ -156,6 +170,8 @@ for p, new in plan:
 run("recheck")
 ok = []
 for p, new in plan:
+    if new in unmarked:
+        continue
     if (WAIT / new).exists():
         ok.append(new)
     else:
