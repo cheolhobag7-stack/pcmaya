@@ -27,13 +27,13 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from qms_summarize import ROOT, mask, unmask, call_llm  # noqa: E402
+from qms_summarize import ROOT, mask, unmask, call_llm, LLMError  # noqa: E402
 
 OUT_DIR = ROOT / "03_EDIT" / "AUTO_DRAFT"
 RX_KO = re.compile(r"[가-힣]")
 RX_NUM = re.compile(r"\d+(?:[.,]\d+)*")
 RX_PH = re.compile(r"\[(?:DOC|PERSON|MAIL)\d+\]")
-CHUNK = 40
+CHUNK = 20  # 한 번에 보내는 항목 수(--chunk 로 조정; 크메르어처럼 응답이 긴 언어는 더 줄인다)
 
 
 def system_prompt(lang):
@@ -134,23 +134,45 @@ def check(src_masked, out_masked):
     return None, "; ".join(warns) or None
 
 
-def translate(units, lang):
+def _solve(ms, lang, depth=0):
+    """가린 문구 목록 → [(번역 또는 None, 오류 사유)] (같은 길이).
+    서버 오류·형식 오류가 나면 목록을 반으로 나눠 다시 시도한다(최대 2번 나눔)."""
+    err = ""
+    for _ in range(2):
+        try:
+            raw = call_llm(json.dumps(ms, ensure_ascii=False), system=system_prompt(lang), raise_error=True)
+        except LLMError as e:
+            err = f"서버 오류: {str(e)[:160]}"
+            break
+        arr = parse_array(raw, len(ms))
+        if arr:
+            return [(x, "") for x in arr]
+        err = "응답 형식 오류"
+    if len(ms) > 1 and depth < 2:
+        mid = len(ms) // 2
+        return _solve(ms[:mid], lang, depth + 1) + _solve(ms[mid:], lang, depth + 1)
+    return [(None, err)] * len(ms)
+
+
+def translate(units, lang, chunk=CHUNK):
     results, failed, warned = [], [], []
-    for s in range(0, len(units), CHUNK):
-        part = units[s:s + CHUNK]
+    total, bad_streak = len(units), 0
+    for s in range(0, total, chunk):
+        part = units[s:s + chunk]
         masked = [mask(t) for _, t in part]
-        payload = json.dumps([m for m, _ in masked], ensure_ascii=False)
-        arr = None
-        for _ in range(2):
-            arr = parse_array(call_llm(payload, system=system_prompt(lang)), len(part))
-            if arr:
-                break
+        if bad_streak >= 2:
+            sol = [(None, "서버 오류가 반복되어 건너뜀")] * len(part)
+        else:
+            sol = _solve([m for m, _ in masked], lang)
+        # 이 묶음이 전부 서버 오류면 연속 실패로 센다(2번 연속이면 나머지는 호출하지 않는다).
+        bad_streak = bad_streak + 1 if all(o is None and e.startswith("서버 오류") for o, e in sol) else 0
         for k, (loc, orig) in enumerate(part):
-            if not arr:
-                results.append((loc, orig)); failed.append((loc, orig, "응답 형식 오류", ""))
+            out, err = sol[k]
+            if out is None:
+                results.append((loc, orig)); failed.append((loc, orig, err, ""))
                 continue
-            why, warn = check(masked[k][0], arr[k])
-            cand = unmask(arr[k], masked[k][1])
+            why, warn = check(masked[k][0], out)
+            cand = unmask(out, masked[k][1])
             if why:
                 # 파일에는 한국어를 유지하고, 모델 후보는 보고서에만 남긴다(미검증).
                 results.append((loc, orig)); failed.append((loc, orig, why, cand))
@@ -158,6 +180,7 @@ def translate(units, lang):
                 results.append((loc, cand))
                 if warn:
                     warned.append((loc, orig, warn, cand))
+        print(f"  [진행] {min(s + chunk, total)}/{total}", flush=True)
     return results, failed, warned
 
 
@@ -175,6 +198,7 @@ def main():
     ap.add_argument("--lang", required=True, help="목표 언어 (예: 베트남어, 영어, 중국어)")
     ap.add_argument("--send", action="store_true", help="가린 내용을 FreeLLMAPI 로 실제 전송")
     ap.add_argument("--max-units", type=int, default=500, help="한 번에 번역할 최대 항목 수(기본 500)")
+    ap.add_argument("--chunk", type=int, default=CHUNK, help="서버에 한 번에 보내는 항목 수(기본 20; 서버 오류가 나면 줄여 보세요)")
     a = ap.parse_args()
 
     src = Path(a.file)
@@ -196,7 +220,7 @@ def main():
         print("\n전송하려면 --send 를 추가하세요.")
         return
 
-    results, failed, warned = translate(units, a.lang)
+    results, failed, warned = translate(units, a.lang, max(1, a.chunk))
     dest = free_name(OUT_DIR / f"{src.stem}_번역초안_{a.lang}{src.suffix}")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     apply(kind, obj, results, dest)
