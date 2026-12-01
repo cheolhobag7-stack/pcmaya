@@ -16,7 +16,7 @@ qms_workflow.py 의 점검 보고서(.md)를 읽어 FreeLLMAPI(OpenAI 호환 서
   python scripts/qms_summarize.py 02_REVIEW/qms_release_gate_v9.md            # 미리보기
   python scripts/qms_summarize.py 02_REVIEW/qms_release_gate_v9.md --send     # 요약 생성
 """
-import argparse, datetime as dt, json, os, re, sys, urllib.request, urllib.error
+import argparse, datetime as dt, json, os, re, sys, time, urllib.request, urllib.error
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -79,7 +79,15 @@ PROMPT = (
 )
 
 
-def call_llm(masked_text, system=PROMPT):
+class LLMError(Exception):
+    """서버 호출 실패(재시도 후에도). raise_error=True 로 호출한 쪽이 처리한다."""
+
+
+RETRY_CODES = (429, 500, 502, 503, 504)
+RETRY_WAITS = (2, 5, 10)  # 초. 일시적 오류(502 등)는 이 간격으로 최대 3번 다시 시도한다.
+
+
+def call_llm(masked_text, system=PROMPT, retries=3, raise_error=False):
     key = os.environ.get("FREELLMAPI_KEY")
     if not key:
         sys.exit("FREELLMAPI_KEY 환경변수가 없습니다. (키는 프로젝트 파일에 쓰지 말고 환경변수로만 설정)")
@@ -95,15 +103,37 @@ def call_llm(masked_text, system=PROMPT):
     req = urllib.request.Request(
         url, data=json.dumps(body).encode(), method="POST",
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
-    try:
-        with urllib.request.urlopen(req, timeout=120) as r:
-            data = json.load(r)
-    except (urllib.error.URLError, TimeoutError) as e:
-        sys.exit(f"FreeLLMAPI 서버에 연결하지 못했습니다({e}). 서버 실행 여부·주소를 확인하세요. QMS 점검 자체는 영향 없음.")
+    data, last = None, ""
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=180) as r:
+                data = json.load(r)
+            break
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = e.read().decode("utf-8", "replace")[:160]
+            except Exception:
+                pass
+            last = f"HTTP {e.code} {e.reason}" + (f" - {detail}" if detail else "")
+            if e.code not in RETRY_CODES:
+                break
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            last = f"연결 오류: {e}"
+        if attempt < retries:
+            time.sleep(RETRY_WAITS[min(attempt, len(RETRY_WAITS) - 1)])
+    if data is None:
+        msg = f"FreeLLMAPI 호출 실패({last}). 서버 실행 여부·주소를 확인하세요. QMS 점검 자체는 영향 없음."
+        if raise_error:
+            raise LLMError(msg)
+        sys.exit(msg)
     try:
         return data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError):
-        sys.exit(f"예상치 못한 응답: {str(data)[:300]}")
+    except (KeyError, IndexError, TypeError):
+        msg = f"예상치 못한 응답: {str(data)[:300]}"
+        if raise_error:
+            raise LLMError(msg)
+        sys.exit(msg)
 
 
 def main():
