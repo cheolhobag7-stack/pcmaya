@@ -1,0 +1,13 @@
+{
+  "file": "SH-QM-001_품질경영매뉴얼_Rev04_수정본.xlsx",
+  "checked": "2026-12-01 04:27:59",
+  "sha256": "0d77bb4c68b5dd0ca74ef886fcc710b76147961ec13432c82fb300f6748b7b9a",
+  "units": [],
+  "issues": [
+    {
+      "category": "내용보완",
+      "message": "동일 문서번호/Rev 중복 문서: SH-QM-001_품질경영매뉴얼_엑셀본_Rev04_DRAFT_사용자업로드.xlsx",
+      "suggestion": "중복 제거 또는 번호/Rev 정정 (자동 삭제하지 않음)"
+    }
+  ]
+}

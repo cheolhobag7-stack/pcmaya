@@ -1460,3 +1460,8 @@ timestamp,document_no,revision,from_stage,to_stage,user,note
 2026-10-16 10:23:25,SH-FM-207-209_SQ보통_양식초안_Rev00_수정본9.xlsx,,04_APPROVAL/검토완료,04_APPROVAL/승인완료,human,승인
 2026-10-16 10:23:47,SH-FM-207-209_SQ보통_양식초안_Rev00_수정본9,00,04_APPROVAL/승인완료,05_FINAL,system,PDF/배포본 생성
 2026-12-01 03:56:34,AUDIT_PACKAGE_20261201_035634,,심사 패키지,14_AUDIT/CERTIFICATION/AUDIT_PACKAGE_20261201_035634,system,CERTIFICATION 패키지 생성(41개 파일)
+2026-12-01 04:27:59,SH-QM-001,,수정완료,02_REVIEW/내용보완필요,system,"1건 문제, 수정후보 SH-QM-001_품질경영매뉴얼_Rev04_수정본_수정필요사항_20261201042759.md"
+2026-12-01 04:28:29,SH-QM-001,,수정완료,04_APPROVAL/승인대기,system,검사통과 (승인 전: 배포 불가)
+2026-12-01 04:28:37,SH-QM-001_품질경영매뉴얼_Rev04_수정본2,,04_APPROVAL/승인대기,04_APPROVAL/PACKAGES/SH-QM-001_품질경영매뉴얼_Rev04_수정본2,system,승인 패키지 생성
+2026-12-01 04:29:39,SH-QM-001,,수정완료,04_APPROVAL/승인대기,system,검사통과 (승인 전: 배포 불가)
+2026-12-01 04:29:48,SH-QM-001_품질경영매뉴얼_Rev04_수정본3,,04_APPROVAL/승인대기,04_APPROVAL/PACKAGES/SH-QM-001_품질경영매뉴얼_Rev04_수정본3,system,승인 패키지 생성

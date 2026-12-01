@@ -16,6 +16,27 @@ keys = [a for a in args if not a.startswith("--")]
 
 env = dict(os.environ, PYTHONIOENCODING="utf-8")
 
+def mark_xml(src, dst):
+    """xlsx 압축 안의 sharedStrings·시트 XML 에서 OLD 문구만 '문서상태: 승인완료' 로 치환하고 나머지는 바이트 그대로 복사."""
+    import zipfile
+    n = 0
+    with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zo:
+        for it in zi.infolist():
+            data = zi.read(it.filename)
+            if it.filename == "xl/sharedStrings.xml" or it.filename.startswith("xl/worksheets/sheet") or it.filename.startswith("xl/header"):
+                t = data.decode("utf-8")
+                for o in OLD:
+                    k = t.count(o)
+                    if k:
+                        t = t.replace(o, "문서상태: 승인완료")
+                        n += k
+                data = t.encode("utf-8")
+            zo.writestr(it, data)
+    if n == 0:
+        pathlib.Path(dst).unlink()
+    return n
+
+
 
 def run(*a):
     print(">>", " ".join(a))
@@ -68,17 +89,19 @@ if input("위 문서를 '승인완료'로 표기하고 승인·배포합니다. 
 
 # 1) 승인완료 표기 후 새 이름으로 저장
 for p, new in plan:
-    wb = openpyxl.load_workbook(p)
-    n = 0
-    for ws in wb:
-        for row in ws.iter_rows():
-            for c in row:
-                if isinstance(c.value, str):
-                    for o in OLD:
-                        if o in c.value:
-                            c.value = c.value.replace(o, "문서상태: 승인완료")
-                            n += 1
-    wb.save(EDIT / new)
+    # 1순위: XML 직접 치환 (도형·그림·그룹을 그대로 보존. openpyxl 저장은 도형을 잃는다)
+    n = mark_xml(p, EDIT / new)
+    if n == 0:
+        wb = openpyxl.load_workbook(p)
+        for ws in wb:
+            for row in ws.iter_rows():
+                for c in row:
+                    if isinstance(c.value, str):
+                        for o in OLD:
+                            if o in c.value:
+                                c.value = c.value.replace(o, "문서상태: 승인완료")
+                                n += 1
+        wb.save(EDIT / new)
     print(f"{new}: 문서상태 {n}곳 변경")
 
 # 2) 재검증
