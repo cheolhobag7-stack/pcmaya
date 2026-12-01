@@ -8,7 +8,8 @@
   ① 실패 — 번역문에 원문에 없는 숫자가 새로 생겼거나(예: 5년→6 years) 가림 표기([DOC1] 등)가 다르면 그 항목은
     번역하지 않고 한국어를 유지한다. 모델이 낸 번역은 보고서에 '번역 후보(미검증)'로만 적어 담당자가 채택 여부를 정한다.
   ② 확인 필요 — 원문의 숫자가 번역문에서 줄었을 뿐(예: 1일 1회→1 time per day, 숫자가 말로 바뀐 경우) 새 숫자가
-    없으면 번역을 파일에 반영하되, 보고서 '숫자 확인 필요' 표에 원문·번역·숫자 차이를 남겨 담당자가 확인한다.
+    없거나, 번역문에 한글이 남아 있으면(예: "5년"을 그대로 둠) 번역을 파일에 반영하되, 보고서 '확인 필요' 표에
+    원문·번역·사유를 남겨 담당자가 확인한다.
     (숫자가 말로 바뀐 올바른 번역을 실패로 버리지 않기 위한 완화이며, 숫자가 통째로 빠진 오역도 이 표로만 걸러진다.)
 - 결과는 초안이다. 담당자(해당 언어 가능자)가 검토·확정한다. 문서번호·Rev·일자·승인 표기는 바꾸지 않는다.
   원본 번호에 '언어 표기(현지어판)'로 관리하는 방식은 담당자가 결정한다(이 도구가 번호를 만들지 않는다).
@@ -39,7 +40,9 @@ def system_prompt(lang):
     return (
         f"당신은 IATF 16949·ISO 9001 품질문서 전문 번역가입니다. 입력은 한국어 문구의 JSON 배열입니다. "
         f"각 항목을 {lang}로 번역해 같은 길이의 JSON 배열만 출력하세요(설명·코드블록 금지).\n"
-        "규칙: ① 항목 수와 순서 유지 ② 숫자·단위·일자·영문 약어(PFMEA, SPC 등)·코드는 그대로 "
+        "규칙: ① 항목 수와 순서 유지 ② 숫자는 아라비아 숫자 그대로 두고 새 숫자를 만들지 말 것. 단 숫자에 붙은 단위·기간·횟수 "
+        "표현(년, 개월, 일, 회, 시간 등)은 반드시 번역할 것(예: '5년'→'5 years'). 일자 형식, 영문 약어(PFMEA, SPC 등), 코드는 그대로 "
+        "(한국어 문자를 번역문에 남기지 말 것; 고유명사만 예외) "
         "③ [DOC1], [PERSON1], [MAIL1] 같은 표기는 그대로 ④ 원문에 없는 내용 추가·삭제 금지 "
         "⑤ 품질 용어는 해당 언어의 표준 용어 사용 ⑥ 번역할 수 없으면 원문 그대로."
     )
@@ -122,9 +125,13 @@ def check(src_masked, out_masked):
         return f"새 숫자 생김({', '.join(sorted(added.elements()))}; {diff})", None
     if Counter(RX_PH.findall(src_masked)) != Counter(RX_PH.findall(out_masked)):
         return "가림 표기 불일치", None
+    warns = []
     if Counter(sn) - Counter(on):
-        return None, f"숫자 줄어듦({diff})"
-    return None, None
+        warns.append(f"숫자 줄어듦({diff})")
+    left = "".join(RX_KO.findall(out_masked))
+    if left:
+        warns.append(f"번역문에 한글 남음({left[:12]}{'…' if len(left) > 12 else ''})")
+    return None, "; ".join(warns) or None
 
 
 def translate(units, lang):
@@ -196,7 +203,7 @@ def main():
     rep = dest.with_name(dest.stem + "_보고서.md")
     rel = lambda p: p.relative_to(ROOT) if p.is_relative_to(ROOT) else p
     lines = [f"# 번역 초안 보고서 ({a.lang})", "", f"- 원본: `{rel(src)}` (수정하지 않음)", f"- 번역본: `{rel(dest)}`",
-             f"- 항목: 전체 {len(units)}개 / 번역 반영 {len(units) - len(failed)}개(그중 숫자 확인 필요 {len(warned)}개) / 검증 실패(한국어 유지) {len(failed)}개",
+             f"- 항목: 전체 {len(units)}개 / 번역 반영 {len(units) - len(failed)}개(그중 확인 필요 {len(warned)}개) / 검증 실패(한국어 유지) {len(failed)}개",
              "- 주의: **번역 초안(미승인)**. 해당 언어 가능한 담당자가 검토·확정해야 하며, 문서번호·Rev·일자·승인 표기는 바꾸지 않았습니다."
              " 현지어판 번호 관리 방식은 담당자가 정합니다."]
     if cut:
@@ -212,15 +219,15 @@ def main():
             lines.append(f"| {pos} | {cell(t, 80)} | {cell(cand, 300) or '(없음)'} | {cell(why, 120)} |")
     if warned:
         cell = lambda x, n: " ".join(str(x).split()).replace("|", "/")[:n]
-        lines += ["", "## 숫자 확인 필요 항목(번역은 파일에 반영됨)", "",
-                  "원문의 숫자가 번역문에서 줄었습니다(숫자가 말로 바뀐 경우가 많음). 의미가 원문과 같은지, 숫자·단위가 빠지지 않았는지 "
-                  "담당자가 확인하세요.", "",
+        lines += ["", "## 확인 필요 항목(번역은 파일에 반영됨)", "",
+                  "원문의 숫자가 번역문에서 줄었거나(숫자가 말로 바뀐 경우가 많음) 번역문에 한글이 남은 항목입니다. 의미가 원문과 같은지, "
+                  "숫자·단위가 빠지지 않았는지, 번역이 덜 된 부분이 없는지 담당자가 확인하세요.", "",
                   "| 위치 | 원문 | 번역(반영됨) | 사유 |", "|---|---|---|---|"]
         for loc, t, why, cand in warned:
             pos = f"{loc[0]}!{loc[1]}" if isinstance(loc, tuple) else (f"줄 {loc + 1}" if isinstance(loc, int) else "문단")
             lines.append(f"| {pos} | {cell(t, 80)} | {cell(cand, 300)} | {cell(why, 120)} |")
     rep.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"[완료] {dest}\n[보고서] {rep}\n[검증 실패] {len(failed)}개 (한국어 유지) / [숫자 확인 필요] {len(warned)}개 (번역 반영)")
+    print(f"[완료] {dest}\n[보고서] {rep}\n[검증 실패] {len(failed)}개 (한국어 유지) / [확인 필요] {len(warned)}개 (번역 반영)")
 
 
 if __name__ == "__main__":
