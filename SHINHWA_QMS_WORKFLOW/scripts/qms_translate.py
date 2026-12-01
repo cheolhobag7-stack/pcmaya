@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""번역 초안 도구 (보조 도구, 원본 수정 없음).
+
+한국어 문서(.xlsx / .docx / .md / .txt)의 한글 문구를 FreeLLMAPI(OpenAI 호환)로 번역해 '새 파일'로 저장한다.
+- 기본은 미리보기(전송 안 함). --send 를 줘야 전송한다. 전송 전 문서번호·이름·메일을 가린다.
+- 셀/문단 단위로 번역하고 구조·서식(첫 글자 서식)·수식·숫자 셀은 그대로 둔다. 수식(=…)과 한글 없는 셀은 건드리지 않는다.
+- 항목별 검증: 번역문의 숫자·가림 표기([DOC1] 등)가 원문과 다르면 그 항목은 번역하지 않고 한국어를 유지한 뒤
+  보고서에 '검증 실패'로 남긴다.
+- 결과는 초안이다. 담당자(해당 언어 가능자)가 검토·확정한다. 문서번호·Rev·일자·승인 표기는 바꾸지 않는다.
+  원본 번호에 '언어 표기(현지어판)'로 관리하는 방식은 담당자가 결정한다(이 도구가 번호를 만들지 않는다).
+- 저장: 03_EDIT/AUTO_DRAFT/<원본명>_번역초안_<언어>.<확장자> (+ 같은 이름의 _보고서.md). 기존 파일은 덮어쓰지 않는다(_v2…).
+- xlsx 는 openpyxl 로 다시 저장하므로 사진·도형이 있는 파일은 Pillow 가 없으면 사진이 사라질 수 있다(원본은 그대로).
+
+환경변수는 qms_summarize.py 와 같다(FREELLMAPI_KEY / _URL / _MODEL).
+
+사용:
+  python scripts/qms_translate.py 문서.xlsx --lang 베트남어            # 미리보기
+  python scripts/qms_translate.py 문서.xlsx --lang 베트남어 --send     # 번역 초안 생성
+"""
+import argparse, json, re, sys
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from qms_summarize import ROOT, mask, unmask, call_llm  # noqa: E402
+
+OUT_DIR = ROOT / "03_EDIT" / "AUTO_DRAFT"
+RX_KO = re.compile(r"[가-힣]")
+RX_NUM = re.compile(r"\d+(?:[.,]\d+)*")
+RX_PH = re.compile(r"\[(?:DOC|PERSON|MAIL)\d+\]")
+CHUNK = 40
+
+
+def system_prompt(lang):
+    return (
+        f"당신은 IATF 16949·ISO 9001 품질문서 전문 번역가입니다. 입력은 한국어 문구의 JSON 배열입니다. "
+        f"각 항목을 {lang}로 번역해 같은 길이의 JSON 배열만 출력하세요(설명·코드블록 금지).\n"
+        "규칙: ① 항목 수와 순서 유지 ② 숫자·단위·일자·영문 약어(PFMEA, SPC 등)·코드는 그대로 "
+        "③ [DOC1], [PERSON1], [MAIL1] 같은 표기는 그대로 ④ 원문에 없는 내용 추가·삭제 금지 "
+        "⑤ 품질 용어는 해당 언어의 표준 용어 사용 ⑥ 번역할 수 없으면 원문 그대로."
+    )
+
+
+# ---------- 추출 / 적용 ----------
+def load(path):
+    ext = path.suffix.lower()
+    if ext == ".xlsx":
+        import openpyxl
+        wb = openpyxl.load_workbook(path)
+        units = []
+        for ws in wb.worksheets:
+            for row in ws.iter_rows():
+                for c in row:
+                    v = c.value
+                    if isinstance(v, str) and not v.startswith("=") and RX_KO.search(v):
+                        units.append(((ws.title, c.coordinate), v))
+        return ("xlsx", wb), units
+    if ext == ".docx":
+        import docx
+        d = docx.Document(path)
+        paras = list(d.paragraphs)
+        for t in d.tables:
+            for row in t.rows:
+                for cell in row.cells:
+                    paras.extend(cell.paragraphs)
+        seen, units = set(), []
+        for p in paras:
+            if id(p._p) in seen:
+                continue
+            seen.add(id(p._p))
+            if RX_KO.search(p.text):
+                units.append((p, p.text))
+        return ("docx", d), units
+    if ext in (".md", ".txt"):
+        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
+        units = [(i, ln) for i, ln in enumerate(lines) if RX_KO.search(ln)]
+        return ("text", lines), units
+    sys.exit("지원 형식: .xlsx .docx .md .txt")
+
+
+def apply(kind, obj, units_out, dest):
+    if kind == "xlsx":
+        for (sheet, coord), text in units_out:
+            obj[sheet][coord].value = text
+        obj.save(dest)
+    elif kind == "docx":
+        for p, text in units_out:
+            if p.runs:
+                p.runs[0].text = text
+                for r in p.runs[1:]:
+                    r.text = ""
+            else:
+                p.add_run(text)
+        obj.save(dest)
+    else:
+        for i, text in units_out:
+            obj[i] = text
+        dest.write_text("\n".join(obj), encoding="utf-8")
+
+
+# ---------- 번역 ----------
+def parse_array(s, n):
+    s = s.strip()
+    s = re.sub(r"^```(?:json)?\s*|\s*```$", "", s)
+    try:
+        arr = json.loads(s)
+    except json.JSONDecodeError:
+        return None
+    return arr if isinstance(arr, list) and len(arr) == n and all(isinstance(x, str) for x in arr) else None
+
+
+def check(src_masked, out_masked):
+    if Counter(RX_NUM.findall(src_masked)) != Counter(RX_NUM.findall(out_masked)):
+        return "숫자 불일치"
+    if Counter(RX_PH.findall(src_masked)) != Counter(RX_PH.findall(out_masked)):
+        return "가림 표기 불일치"
+    return None
+
+
+def translate(units, lang):
+    results, failed = [], []
+    for s in range(0, len(units), CHUNK):
+        part = units[s:s + CHUNK]
+        masked = [mask(t) for _, t in part]
+        payload = json.dumps([m for m, _ in masked], ensure_ascii=False)
+        arr = None
+        for _ in range(2):
+            arr = parse_array(call_llm(payload, system=system_prompt(lang)), len(part))
+            if arr:
+                break
+        for k, (loc, orig) in enumerate(part):
+            if not arr:
+                results.append((loc, orig)); failed.append((loc, orig, "응답 형식 오류"))
+                continue
+            why = check(masked[k][0], arr[k])
+            if why:
+                results.append((loc, orig)); failed.append((loc, orig, why))
+            else:
+                results.append((loc, unmask(arr[k], masked[k][1])))
+    return results, failed
+
+
+def free_name(base):
+    p, n = base, 2
+    while p.exists():
+        p = base.with_name(f"{base.stem}_v{n}{base.suffix}")
+        n += 1
+    return p
+
+
+def main():
+    ap = argparse.ArgumentParser(description="번역 초안 도구(원본 수정 없음)")
+    ap.add_argument("file")
+    ap.add_argument("--lang", required=True, help="목표 언어 (예: 베트남어, 영어, 중국어)")
+    ap.add_argument("--send", action="store_true", help="가린 내용을 FreeLLMAPI 로 실제 전송")
+    ap.add_argument("--max-units", type=int, default=500, help="한 번에 번역할 최대 항목 수(기본 500)")
+    a = ap.parse_args()
+
+    src = Path(a.file)
+    if not src.exists():
+        src = ROOT / a.file
+    if not src.is_file():
+        sys.exit(f"파일이 없습니다: {a.file}")
+    (kind, obj), units = load(src)
+    if not units:
+        sys.exit("번역할 한글 문구가 없습니다.")
+    cut = len(units) > a.max_units
+    units = units[:a.max_units]
+    chars = sum(len(t) for _, t in units)
+    print(f"[대상] {src.name}  항목 {len(units)}개{' (최대 개수로 잘림)' if cut else ''}, {chars}자 → {a.lang}")
+    if not a.send:
+        print("\n--- 전송 예정 내용(가린 뒤, 앞 8개; 아직 아무것도 전송하지 않음) ---")
+        for _, t in units[:8]:
+            print(" ·", mask(t)[0][:100])
+        print("\n전송하려면 --send 를 추가하세요.")
+        return
+
+    results, failed = translate(units, a.lang)
+    dest = free_name(OUT_DIR / f"{src.stem}_번역초안_{a.lang}{src.suffix}")
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    apply(kind, obj, results, dest)
+    rep = dest.with_name(dest.stem + "_보고서.md")
+    rel = lambda p: p.relative_to(ROOT) if p.is_relative_to(ROOT) else p
+    lines = [f"# 번역 초안 보고서 ({a.lang})", "", f"- 원본: `{rel(src)}` (수정하지 않음)", f"- 번역본: `{rel(dest)}`",
+             f"- 항목: 전체 {len(units)}개 / 번역 {len(units) - len(failed)}개 / 검증 실패(한국어 유지) {len(failed)}개",
+             "- 주의: **번역 초안(미승인)**. 해당 언어 가능한 담당자가 검토·확정해야 하며, 문서번호·Rev·일자·승인 표기는 바꾸지 않았습니다."
+             " 현지어판 번호 관리 방식은 담당자가 정합니다."]
+    if cut:
+        lines.append(f"- 항목이 많아 앞 {a.max_units}개만 처리했습니다(--max-units 로 조정).")
+    if failed:
+        lines += ["", "## 검증 실패 항목(한국어 그대로 둠)", "", "| 위치 | 원문 | 사유 |", "|---|---|---|"]
+        for loc, t, why in failed:
+            pos = f"{loc[0]}!{loc[1]}" if isinstance(loc, tuple) else (f"줄 {loc + 1}" if isinstance(loc, int) else "문단")
+            lines.append(f"| {pos} | {t[:60].replace('|', '/')} | {why} |")
+    rep.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"[완료] {dest}\n[보고서] {rep}\n[검증 실패] {len(failed)}개 (한국어 유지)")
+
+
+if __name__ == "__main__":
+    main()
