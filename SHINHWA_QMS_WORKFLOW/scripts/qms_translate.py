@@ -8,8 +8,9 @@
   ① 실패 — 번역문에 원문에 없는 숫자가 새로 생겼거나(예: 5년→6 years) 가림 표기([DOC1] 등)가 다르면 그 항목은
     번역하지 않고 한국어를 유지한다. 모델이 낸 번역은 보고서에 '번역 후보(미검증)'로만 적어 담당자가 채택 여부를 정한다.
   ② 확인 필요 — 원문의 숫자가 번역문에서 줄었을 뿐(예: 1일 1회→1 time per day, 숫자가 말로 바뀐 경우) 새 숫자가
-    없거나, 번역문에 한글이 남아 있으면(예: "5년"을 그대로 둠) 번역을 파일에 반영하되, 보고서 '확인 필요' 표에
-    원문·번역·사유를 남겨 담당자가 확인한다.
+    없거나, 번역문에 한글이 남아 있으면(예: "5년"을 그대로 둠; 회사명 "(주)신화에이치앤티"는 예외),
+    또는 목표 언어가 비라틴 문자(크메르·중국·태국·러시아어 등)인데 번역문에 그 문자가 하나도 없으면(영어로 번역된 경우)
+    번역을 파일에 반영하되, 보고서 '확인 필요' 표에 원문·번역·사유를 남겨 담당자가 확인한다.
     (숫자가 말로 바뀐 올바른 번역을 실패로 버리지 않기 위한 완화이며, 숫자가 통째로 빠진 오역도 이 표로만 걸러진다.)
 - 결과는 초안이다. 담당자(해당 언어 가능자)가 검토·확정한다. 문서번호·Rev·일자·승인 표기는 바꾸지 않는다.
   원본 번호에 '언어 표기(현지어판)'로 관리하는 방식은 담당자가 결정한다(이 도구가 번호를 만들지 않는다).
@@ -33,6 +34,20 @@ OUT_DIR = ROOT / "03_EDIT" / "AUTO_DRAFT"
 RX_KO = re.compile(r"[가-힣]")
 RX_NUM = re.compile(r"\d+(?:[.,]\d+)*")
 RX_PH = re.compile(r"\[(?:DOC|PERSON|MAIL)\d+\]")
+# 번역하지 않고 한국어로 두는 고유명사(회사명). 번역문에 이 문구의 한글이 남아도 '한글 남음' 경고를 내지 않는다.
+KEEP_KO = ("(주)신화에이치앤티", "신화에이치앤티")
+# 비라틴 문자를 쓰는 목표 언어: 번역문에 그 문자가 하나도 없으면(영어로 번역된 경우 등) 확인 필요로 표시한다.
+LANG_SCRIPTS = (
+    (("캄보디아", "크메르"), "\u1780-\u17ff"),
+    (("중국",), "\u4e00-\u9fff"),
+    (("일본",), "\u3040-\u30ff\u4e00-\u9fff"),
+    (("태국",), "\u0e00-\u0e7f"),
+    (("라오",), "\u0e80-\u0eff"),
+    (("미얀마", "버마"), "\u1000-\u109f"),
+    (("러시아", "우크라이나", "몽골"), "\u0400-\u04ff"),
+    (("아랍",), "\u0600-\u06ff"),
+    (("힌디", "네팔"), "\u0900-\u097f"),
+)
 CHUNK = 20  # 한 번에 보내는 항목 수(--chunk 로 조정; 크메르어처럼 응답이 긴 언어는 더 줄인다)
 
 
@@ -116,8 +131,16 @@ def parse_array(s, n):
     return arr if isinstance(arr, list) and len(arr) == n and all(isinstance(x, str) for x in arr) else None
 
 
-def check(src_masked, out_masked):
-    """(실패 사유, 경고 사유). 실패: 새 숫자 생김·가림 표기 불일치. 경고: 원문 숫자가 줄어듦(새 숫자 없음)."""
+def script_range(lang):
+    for keys, rng in LANG_SCRIPTS:
+        if any(k in lang for k in keys):
+            return rng
+    return None
+
+
+def check(src_masked, out_masked, lang=""):
+    """(실패 사유, 경고 사유). 실패: 새 숫자 생김·가림 표기 불일치.
+    경고: 원문 숫자가 줄어듦(새 숫자 없음)·번역문에 한글 남음(회사명 제외)·목표 언어 문자가 하나도 없음."""
     sn, on = RX_NUM.findall(src_masked), RX_NUM.findall(out_masked)
     diff = f"원문 {', '.join(sn) or '없음'} / 번역 {', '.join(on) or '없음'}"
     added = Counter(on) - Counter(sn)
@@ -128,9 +151,15 @@ def check(src_masked, out_masked):
     warns = []
     if Counter(sn) - Counter(on):
         warns.append(f"숫자 줄어듦({diff})")
-    left = "".join(RX_KO.findall(out_masked))
+    scrub = out_masked
+    for name in KEEP_KO:
+        scrub = scrub.replace(name, "")
+    left = "".join(RX_KO.findall(scrub))
     if left:
         warns.append(f"번역문에 한글 남음({left[:12]}{'…' if len(left) > 12 else ''})")
+    rng = script_range(lang)
+    if rng and re.search(r"[A-Za-z]{3,}", RX_PH.sub("", out_masked)) and not re.search(f"[{rng}]", out_masked):
+        warns.append("목표 언어 문자가 없음(영어 등 다른 언어로 번역된 듯)")
     return None, "; ".join(warns) or None
 
 
@@ -171,7 +200,7 @@ def translate(units, lang, chunk=CHUNK):
             if out is None:
                 results.append((loc, orig)); failed.append((loc, orig, err, ""))
                 continue
-            why, warn = check(masked[k][0], out)
+            why, warn = check(masked[k][0], out, lang)
             cand = unmask(out, masked[k][1])
             if why:
                 # 파일에는 한국어를 유지하고, 모델 후보는 보고서에만 남긴다(미검증).
