@@ -2587,3 +2587,6 @@ timestamp,document_no,revision,from_stage,to_stage,user,note
 2026-12-01 06:31:53,SH-QM-001_품질경영매뉴얼_Rev04,,04_APPROVAL/승인대기,06_HISTORY/이전버전/SH-QM-001_품질경영매뉴얼_Rev04,system,수정본 SH-QM-001_품질경영매뉴얼_Rev04_수정본6.xlsx 로 대체된 이전 승인대기본 이동
 2026-12-01 06:31:53,SH-QM-001,,수정완료,04_APPROVAL/승인대기,system,검사통과 (승인 전: 배포 불가)
 2026-12-01 06:32:04,SH-QM-001_품질경영매뉴얼_Rev04_수정본6,,04_APPROVAL/승인대기,04_APPROVAL/PACKAGES/SH-QM-001_품질경영매뉴얼_Rev04_수정본6,system,승인 패키지 생성
+2026-12-01 06:43:27,SH-QM-001,,수정완료,02_REVIEW/내용보완필요,system,"10건 문제, 수정후보 SH-QM-001_품질경영매뉴얼_Rev04_수정본7_수정필요사항_20261201064327.md"
+2026-12-01 06:44:20,SH-QM-001,,수정완료,04_APPROVAL/승인대기,system,검사통과 (승인 전: 배포 불가)
+2026-12-01 06:44:31,SH-QM-001_품질경영매뉴얼_Rev04_수정본7,,04_APPROVAL/승인대기,04_APPROVAL/PACKAGES/SH-QM-001_품질경영매뉴얼_Rev04_수정본7,system,승인 패키지 생성
