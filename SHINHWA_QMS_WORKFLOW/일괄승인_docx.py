@@ -1,6 +1,6 @@
 """승인대기의 Word(.docx) 문서를 '승인완료'로 표기하고 승인·배포한다 (일괄승인.py 는 .xlsx 만 처리).
 사용: python 일괄승인_docx.py [키워드] [--git]
-승인일 2026-09-01(전제, 사용자 지시), 승인자: 이사. 확인 후 '승인' 입력 시에만 진행한다."""
+승인일은 대장에 사용자 진술로 기록(Rev.04: 개정일 2026-11-02, 승인일 2026-11-06), 승인자: 이사. 확인 후 '승인' 입력 시에만 진행한다."""
 import os, re, subprocess, sys, pathlib
 import docx
 
@@ -66,7 +66,7 @@ plan = [(p, next_name(p)) for p in targets]
 print("\n=== 승인 처리 대상(Word) ===")
 for p, new in plan:
     print(" -", p.name, "→", new)
-print("\n승인일 2026-09-01, 승인자:", APPROVER)
+print("\n승인일은 대장에 사용자 진술로 기록(Rev.04: 개정일 2026-11-02, 승인일 2026-11-06), 승인자:", APPROVER)
 if input("위 문서를 '승인완료'로 표기하고 승인·배포합니다. 진행하려면 '승인' 을 입력: ").strip() != "승인":
     sys.exit("취소했습니다.")
 
@@ -106,9 +106,20 @@ for n, good in results:
     print(" ", "배포 완료" if good else "!! 확인 필요", n)
 
 if do_git:
-    for cmd in (["git", "add", "-A"], ["git", "commit", "-m", "승인·배포(finalize) Word 문서 처리"],
-                ["git", "pull", "--no-rebase", "origin", "claude/shinhwa-qms-workflow-54alyc"],
-                ["git", "push", "origin", "claude/shinhwa-qms-workflow-54alyc"]):
+    # 현재 작업 중인 브랜치로 pull/push 한다(브랜치 이름을 고정하지 않음)
+    br = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=BASE,
+                        capture_output=True, text=True, encoding="utf-8",
+                        errors="replace").stdout.strip()
+    if not br or br == "HEAD":
+        sys.exit("현재 브랜치를 알 수 없어(분리된 HEAD) git 처리를 건너뜁니다. 직접 commit/push 하세요.")
+    print("git 브랜치:", br)
+    for cmd in (["git", "add", "-A"],
+                ["git", "commit", "-m", "승인·배포(finalize) 일괄 처리"],
+                ["git", "pull", "--no-rebase", "origin", br],
+                ["git", "push", "origin", br]):
         print(">>", " ".join(cmd))
-        print(subprocess.run(cmd, cwd=BASE, capture_output=True, text=True,
-                             encoding="utf-8", errors="replace").stdout)
+        r = subprocess.run(cmd, cwd=BASE, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        print((r.stdout or "") + (r.stderr or ""))
+        if r.returncode and cmd[1] != "commit":   # commit 은 변경 없음일 때 실패해도 계속
+            sys.exit(f"!! {' '.join(cmd)} 실패 — 위 메시지를 확인하고 직접 처리하세요.")
