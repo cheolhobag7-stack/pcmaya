@@ -2606,3 +2606,4 @@ timestamp,document_no,revision,from_stage,to_stage,user,note
 2026-12-01 16:00:23,SH-QM-001_품질경영매뉴얼_Rev04_수정본10,,04_APPROVAL/승인대기,04_APPROVAL/PACKAGES/SH-QM-001_품질경영매뉴얼_Rev04_수정본10,system,승인 패키지 생성
 2026-12-01 16:00:26,SH-QM-001_품질경영매뉴얼_Rev04_수정본10.xlsx,,04_APPROVAL/승인대기,04_APPROVAL/검토완료,human,검토 완료
 2026-12-01 16:00:26,SH-QM-001_품질경영매뉴얼_Rev04_수정본10.xlsx,,04_APPROVAL/검토완료,04_APPROVAL/승인완료,human,승인
+2026-12-01 16:04:43,SH-QM-001,04,04_APPROVAL/승인완료,05_FINAL,system,PDF/배포본 생성
