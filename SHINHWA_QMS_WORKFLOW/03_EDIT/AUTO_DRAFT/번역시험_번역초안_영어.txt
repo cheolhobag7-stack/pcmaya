@@ -1,0 +1,3 @@
+Equipment Daily Inspection Form
+점검 주기: 1일 1회
+Record Retention Period: 5 years
