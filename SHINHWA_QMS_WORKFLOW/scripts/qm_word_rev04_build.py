@@ -2,8 +2,8 @@
 """엑셀 매뉴얼 Rev.04(SH-QM-001) 내용으로 Word 매뉴얼(Rev.03 수정본15 배포본)을 맞춘 초안을 만든다.
 
 - 입력(읽기만): 01_ORIGINAL/SH-QM-001_품질경영매뉴얼_Rev04.xlsx, 05_FINAL/RELEASED/SH-QM-001/Rev03_v2/*수정본15.docx
-- 출력: 03_EDIT/AUTO_DRAFT/SH-QM-001_품질경영매뉴얼_Rev04_Word_DRAFT.docx (+ 변경 로그 .md)
-- 문서상태는 '개정초안(미승인)'. 승인·배포 흐름(수정완료/recheck)에는 넣지 않는다.
+- 출력: 03_EDIT/AUTO_DRAFT/SH-QM-001_품질경영매뉴얼_Rev04_Word열람용.docx (+ 변경 로그 .md)
+- 정식 본은 엑셀 매뉴얼 Rev.04. 이 Word 는 열람용 사본이며 승인·배포 흐름(수정완료/recheck)에 넣지 않는다.
 - 엑셀의 그림·도형(로고·사진·프로세스 맵·조직도 도형)은 옮기지 않는다.
 """
 import copy, glob, re, sys
@@ -20,7 +20,7 @@ from openpyxl import load_workbook
 BASE = Path(__file__).resolve().parent.parent
 XL = BASE / "01_ORIGINAL" / "SH-QM-001_품질경영매뉴얼_Rev04.xlsx"
 SRC = sorted(glob.glob(str(BASE / "05_FINAL/RELEASED/SH-QM-001/Rev03_v2/*수정본15.docx")))[0]
-OUT = BASE / "03_EDIT" / "AUTO_DRAFT" / "SH-QM-001_품질경영매뉴얼_Rev04_Word_DRAFT.docx"
+OUT = BASE / "03_EDIT" / "AUTO_DRAFT" / "SH-QM-001_품질경영매뉴얼_Rev04_Word열람용.docx"
 LOG = []
 
 
@@ -214,7 +214,10 @@ def main():
             if tx == "개정번호" and cs[i + 1].text.strip() == "Rev.03":
                 replace_in_runs(cs[i + 1].paragraphs[0], "Rev.03", "Rev.04")
             if tx == "관리상태":
-                replace_in_runs(cs[i + 1].paragraphs[0], cs[i + 1].text.strip(), "개정초안(미승인)")
+                replace_in_runs(cs[i + 1].paragraphs[0], cs[i + 1].text.strip(), "열람용 사본(정식 본: 엑셀 매뉴얼 Rev.04)")
+    note = d.add_paragraph("이 Word 문서는 열람용 사본이다. 관리본(정식 본)은 엑셀 매뉴얼 SH-QM-001 Rev.04이며, 내용이 다르면 엑셀 매뉴얼을 따른다.", style="Normal")
+    note._p.getparent().remove(note._p)
+    t_info._tbl.addnext(note._p)
     t_hist = d.tables[1]
     last = t_hist.rows[-1]._tr
     new_tr = copy.deepcopy(last)
@@ -223,7 +226,7 @@ def main():
     vals = ["Rev.04", "2026-09-01",
             "품질경영매뉴얼 Rev.04 개정: 시트별 보완·회사 로고 최신화·조직도 개편 및 회사소개 반영 (Rev.03 기준, 시행·개정일 2026.09.01). "
             "엑셀 매뉴얼 Rev.04 내용에 맞춰 서문(회사소개)·1~3장·5.3 조직도·부록 O·P 추가 및 장·절 번호 정정",
-            "선행품질팀 팀장", "개정초안(미승인)"]
+            "선행품질팀 팀장", "열람용(정식 본: 엑셀 매뉴얼)"]
     for c, v in zip(row.cells, vals):
         ps = c.paragraphs
         for p in ps[1:]:
@@ -239,14 +242,14 @@ def main():
     hdr_ps = [p for t in sec.header.tables for r in t.rows for c in r.cells for p in c.paragraphs]
     for p in hdr_ps:
         replace_in_runs(p, "Rev.03", "Rev.04")
-        replace_in_runs(p, "승인완료", "개정초안(미승인)")
-        replace_in_runs(p, "승인본", "개정초안(미승인)")
+        replace_in_runs(p, "승인완료", "열람용(정식 본: 엑셀 Rev.04)")
+        replace_in_runs(p, "승인본", "열람용(정식 본: 엑셀 Rev.04)")
     # 바닥글(run 분할)
     for p in sec.footer.paragraphs:
         txt = "".join(r.text for r in p.runs)
         if "Rev.03" in txt:
             replace_in_runs(p, "Rev.03", "Rev.04")
-    log("Rev.03→Rev.04: 표지·문서정보(개정, 개정번호)·머리글·바닥글, 관리상태=개정초안(미승인), 개정이력 Rev.04 행 추가")
+    log("Rev.03→Rev.04: 표지·문서정보(개정, 개정번호)·머리글·바닥글, 관리상태=열람용 사본(정식 본: 엑셀 매뉴얼 Rev.04), 개정이력 Rev.04 행 추가")
 
     # ---------- 1. 서문 + 1장
     ws_pre = wb["02 서문_회사소개"]
