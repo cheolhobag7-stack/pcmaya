@@ -12,7 +12,8 @@
     또는 목표 언어가 비라틴 문자(크메르·중국·태국·러시아어 등)인데 번역문에 그 문자가 하나도 없으면(영어로 번역된 경우)
     번역을 파일에 반영하되, 보고서 '확인 필요' 표에 원문·번역·사유를 남겨 담당자가 확인한다.
     (숫자가 말로 바뀐 올바른 번역을 실패로 버리지 않기 위한 완화이며, 숫자가 통째로 빠진 오역도 이 표로만 걸러진다.)
-- 결과는 초안이다. 담당자(해당 언어 가능자)가 검토·확정한다. 문서번호·Rev·일자·승인 표기는 바꾸지 않는다.
+- 결과는 초안이다. 담당자(해당 언어 가능자)가 검토·확정한다. 머리글의 '문서상태: <값>' 은 '문서상태: 번역 초안(<값>)'
+  (예: 번역 초안(승인완료))으로 바꿔 번역한다 — 괄호 안은 원본 문서의 상태이다. 문서번호·Rev·일자는 번역만 한다.
   원본 번호에 '언어 표기(현지어판)'로 관리하는 방식은 담당자가 결정한다(이 도구가 번호를 만들지 않는다).
 - 저장: 03_EDIT/AUTO_DRAFT/<원본명>_번역초안_<언어>.<확장자> (+ 같은 이름의 _보고서.md). 기존 파일은 덮어쓰지 않는다(_v2…).
 - xlsx 는 openpyxl 로 다시 저장하므로 사진·도형이 있는 파일은 Pillow 가 없으면 사진이 사라질 수 있다(원본은 그대로).
@@ -36,6 +37,18 @@ RX_NUM = re.compile(r"\d+(?:[.,]\d+)*")
 RX_PH = re.compile(r"\[(?:DOC|PERSON|MAIL)\d+\]")
 # 번역하지 않고 한국어로 두는 고유명사(회사명). 번역문에 이 문구의 한글이 남아도 '한글 남음' 경고를 내지 않는다.
 KEEP_KO = ("(주)신화에이치앤티", "신화에이치앤티")
+# 번역본 머리글의 문서상태: '문서상태: 승인완료' → '문서상태: 번역 초안(승인완료)' (번역본은 항상 초안이며, 괄호 안은 원본의 상태)
+RX_STATUS = re.compile(r"(문서상태\s*[:：]\s*)([^|\n]+?)(?=\s*(?:\||\n|$))")
+
+
+def label_status(text):
+    """(바뀐 문구, 바뀐 횟수). '문서상태: 값' 의 값을 '번역 초안(값)' 으로 바꾼다."""
+    def sub(m):
+        val = m.group(2).strip()
+        return m.group(0) if val.startswith("번역 초안") else f"{m.group(1)}번역 초안({val})"
+    return RX_STATUS.subn(sub, text)
+
+
 # 비라틴 문자를 쓰는 목표 언어: 번역문에 그 문자가 하나도 없으면(영어로 번역된 경우 등) 확인 필요로 표시한다.
 LANG_SCRIPTS = (
     (("캄보디아", "크메르"), "\u1780-\u17ff"),
@@ -240,8 +253,17 @@ def main():
         sys.exit("번역할 한글 문구가 없습니다.")
     cut = len(units) > a.max_units
     units = units[:a.max_units]
+    labeled = 0
+    relabeled = []
+    for loc, t in units:
+        t2, n = label_status(t)
+        relabeled.append((loc, t2))
+        labeled += n
+    units = relabeled
     chars = sum(len(t) for _, t in units)
     print(f"[대상] {src.name}  항목 {len(units)}개{' (최대 개수로 잘림)' if cut else ''}, {chars}자 → {a.lang}")
+    if labeled:
+        print(f"[문서상태] {labeled}곳을 '번역 초안(원본 상태)'로 바꿔 번역합니다.")
     if not a.send:
         print("\n--- 전송 예정 내용(가린 뒤, 앞 8개; 아직 아무것도 전송하지 않음) ---")
         for _, t in units[:8]:
@@ -257,8 +279,11 @@ def main():
     rel = lambda p: p.relative_to(ROOT) if p.is_relative_to(ROOT) else p
     lines = [f"# 번역 초안 보고서 ({a.lang})", "", f"- 원본: `{rel(src)}` (수정하지 않음)", f"- 번역본: `{rel(dest)}`",
              f"- 항목: 전체 {len(units)}개 / 번역 반영 {len(units) - len(failed)}개(그중 확인 필요 {len(warned)}개) / 검증 실패(한국어 유지) {len(failed)}개",
-             "- 주의: **번역 초안(미승인)**. 해당 언어 가능한 담당자가 검토·확정해야 하며, 문서번호·Rev·일자·승인 표기는 바꾸지 않았습니다."
+             "- 주의: **번역 초안**. 해당 언어 가능한 담당자가 검토·확정해야 하며, 문서번호·Rev·일자 문구는 번역만 했습니다."
              " 현지어판 번호 관리 방식은 담당자가 정합니다."]
+    if labeled:
+        lines.append(f"- 문서상태: 머리글의 '문서상태: <값>' {labeled}곳을 '문서상태: 번역 초안(<값>)'으로 바꿔 번역했습니다"
+                     "(괄호 안은 원본 문서의 상태이며, 번역 내용의 검토·승인 여부가 아닙니다).")
     if cut:
         lines.append(f"- 항목이 많아 앞 {a.max_units}개만 처리했습니다(--max-units 로 조정).")
     if failed:
